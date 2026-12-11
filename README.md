@@ -49,6 +49,15 @@ app/
 
 Cada feature sigue capas **presentation → domain → data** con repositorios e inyección Hilt.
 
+## Decisiones técnicas
+
+- **Room como fuente de verdad de movimientos.** La UI no pagina directamente contra la red: `Pager` (páginas de 20, sin placeholders) lee del `PagingSource` del DAO de Room y `MovementRemoteMediator` se encarga de traer páginas del backend y persistirlas junto con su *remote key* (`nextPage`, fin de paginación y fecha de actualización) en una transacción. En un *refresh* se limpian movimientos y claves de la cuenta antes de insertar la primera página, para no mezclar datos de sesiones o cuentas distintas.
+- **Caché con vigencia corta.** Si la última actualización tiene menos de 5 minutos, el mediator omite el refresh inicial y la lista se muestra desde Room; pasado ese tiempo vuelve a sincronizar. Es un compromiso entre arranque rápido y datos bancarios razonablemente frescos.
+- **Refresh de tokens en el cliente HTTP.** `TokenAuthenticator` reacciona ante un 401, pide un nuevo par de tokens con el *refresh token* (con una API separada para no entrar en bucle si el propio `/auth/refresh` falla), guarda la sesión y reintenta la petición original con el nuevo `Authorization: Bearer`. Si el refresh falla, limpia la sesión local en lugar de dejar credenciales inválidas persistidas.
+- **Sesión cifrada, no solo guardada.** DataStore Preferences no cifra por sí mismo, así que access token, refresh token y nombre de usuario se cifran antes de persistir con AES/GCM y una llave resguardada en Android Keystore (`CryptoManager`); en DataStore quedan el texto cifrado y el IV de cada valor.
+- **Biometría como gate, no como login.** El desbloqueo usa `BiometricPrompt` con `BIOMETRIC_STRONG` o credencial del dispositivo, y `AppLockManager` exige desbloquear de nuevo si la app estuvo en segundo plano 30 segundos o más. La autenticación contra el backend sigue siendo la de usuario y contraseña; la biometría protege el acceso a una sesión ya iniciada.
+- **Backend simulado como interceptor OkHttp.** En el variant debug, `FakeBankBackendInterceptor` intercepta las peticiones a `fake-bank.local` y las resuelve en memoria con `FakeBankEngine` (login, refresh, resumen y movimientos). Así se ejercita el mismo stack Retrofit/OkHttp —interceptores de auth, correlación y authenticator incluidos— sin depender de un servidor real, y cambiar a una API real no exige reescribir la capa de datos.
+
 ## Requisitos
 
 - Android Studio Ladybug o superior
